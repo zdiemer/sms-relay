@@ -34,7 +34,13 @@ class Provider(ABC):
     name: str = "provider"
 
     @abstractmethod
-    async def send(self, to_number: str, body: str) -> SendResult: ...
+    async def send(self, to_number: str, body: str, message_id: str | None = None) -> SendResult:
+        """Hand one message to the transport.
+
+        `message_id` is the relay's own id for the message. A transport that can
+        deduplicate on a caller-chosen id should use it, so a retry after a lost
+        response does not send twice; others ignore it.
+        """
 
     async def fetch_status(self, provider_message_id: str) -> str | None:
         """Return a MessageStatus value, or None if the provider can't say.

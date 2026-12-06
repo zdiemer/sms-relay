@@ -5,7 +5,7 @@
 
 image:
   repository: registry.zachd.duckdns.org/zdiemer/sms-relay
-  tag: "uv0138-20261118"
+  tag: "gwserver-20261206"
   pullPolicy: Always
 
 # Only for an image still on GHCR. The in-cluster registry needs no pull secret:
@@ -69,7 +69,17 @@ persistence:
 # carrier API would be dropped in later.
 provider:
   kind: android_gateway
-  gatewayUrl: ""       # e.g. http://10.0.0.50:8080 — set in values.local.yaml
+  # Which of the app's two APIs gatewayUrl points at:
+  #   local  — the phone's own listener ("Local server" mode), gatewayUrl
+  #            http://<phone>:8080. Fails whenever Android dozes the app.
+  #   server — an SMSGate server the phone registered with ("Cloud server"
+  #            mode), gatewayUrl = its third-party API root, e.g.
+  #            http://sms-gate.infra.svc.cluster.local:3000/api/3rdparty/v1
+  #            (selfhosted/infra/sms-gate). The server queues and wakes the
+  #            phone by push. gatewayUser/Password are the credentials the app
+  #            generated when it registered.
+  gatewayApi: local
+  gatewayUrl: ""       # set in values.local.yaml
 
 # E.164 region assumed for bare 10-digit numbers.
 defaultRegion: US

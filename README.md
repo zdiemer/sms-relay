@@ -121,7 +121,10 @@ would restart the pod that owns the queue.
 
 `GET /api/health/gateway` — monitoring-only handset connectivity check. Makes a
 bounded authenticated GET to the Android gateway's `/` endpoint (some versions
-return 500 on `/health`). Returns 200 when it answers 200, otherwise 503. Exposes
+return 500 on `/health`). Returns 200 when it answers 200, otherwise 503. In
+server mode it instead lists the server's devices and returns 200 only when the
+server answers and at least one device is registered — a dozing phone is normal
+there and is not reported as an outage. Exposes
 only `status`, never phone credentials or upstream responses; does not send SMS.
 The cluster status page and Alloy use this endpoint. Kubernetes probes continue
 using `/api/health`, so a phone outage does not restart or remove the relay.
@@ -149,6 +152,30 @@ Bring the pod up with `ingress.enabled: false` first, confirm it's healthy,
 then flip the ingress on.
 
 ### The handset
+
+The app has two modes, and the provider speaks to either (`provider.gatewayApi`).
+
+**Server mode (preferred).** The phone registers with a private SMSGate server
+([`selfhosted/infra/sms-gate`](https://github.com/zdiemer/selfhosted/tree/main/infra/sms-gate))
+in the app's "Cloud server" mode. Sends are queued on that server, which wakes
+the phone with a push, so a dozing handset delays a text instead of failing it.
+Setup lives in that chart's README; on this side:
+
+```yaml
+provider:
+  gatewayApi: server
+  gatewayUrl: http://sms-gate.infra.svc.cluster.local:3000/api/3rdparty/v1
+secrets:
+  gatewayUser: <username the app generated at sign-up>
+  gatewayPassword: <password the app generated at sign-up>
+```
+
+Each send carries the relay's message id, which the server deduplicates on, so
+a retry after a lost response can't text twice.
+
+**Local mode.** The phone's own HTTP listener, which Android's Doze kills on
+cheap handsets — 23 of 32 sends failed `gateway unreachable` in the 30 days
+before server mode existed.
 
 1. Install SMS Gateway for Android, enable local server mode, note the IP,
    username and password → `provider.gatewayUrl` / `secrets.gatewayUser` /

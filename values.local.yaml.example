@@ -14,9 +14,15 @@ provider:
   # at a static DHCP reservation — if the phone's address moves, sends fail here
   # first. Plain http: the hop never leaves the house.
   gatewayUrl: "http://10.0.0.50:8080"
+  # Or, with the phone registered to selfhosted/infra/sms-gate (Cloud server
+  # mode) — no LAN address, no listener on the phone to keep alive:
+  # gatewayApi: server
+  # gatewayUrl: "http://sms-gate.infra.svc.cluster.local:3000/api/3rdparty/v1"
 
 secrets:
-  # 1. Basic-auth credentials configured inside the phone's gateway app.
+  # 1. Basic-auth credentials: in local mode, the ones configured inside the
+  #    phone's gateway app; in server mode, the username/password the app
+  #    generated when it signed up to the server.
   gatewayUser: "REPLACE_ME"
   gatewayPassword: "REPLACE_ME"
 
