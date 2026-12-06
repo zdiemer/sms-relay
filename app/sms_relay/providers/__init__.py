@@ -22,6 +22,7 @@ def get_provider() -> Provider:
                 settings.gateway_url,
                 settings.gateway_user,
                 settings.gateway_password,
+                api=settings.gateway_api,
             )
         logger.info("using %s provider", _provider.name)
     return _provider

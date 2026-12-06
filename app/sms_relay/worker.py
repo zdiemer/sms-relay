@@ -153,7 +153,9 @@ async def send_loop(stop: asyncio.Event) -> None:
 
                 await limiter.acquire()
                 try:
-                    result = await provider.send(message.to_number or "", message.body)
+                    result = await provider.send(
+                        message.to_number or "", message.body, message_id=message.id
+                    )
                 except ProviderError as exc:
                     message.attempts += 1
                     message.error = str(exc)[:500]

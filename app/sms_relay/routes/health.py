@@ -43,6 +43,7 @@ async def gateway_health() -> JSONResponse:
     """
     if settings.provider != "android_gateway" or not settings.gateway_url:
         return JSONResponse({"status": "unavailable"}, status_code=503)
+    server = getattr(settings, "gateway_api", "local") == "server"
     try:
         async with asyncio.timeout(3):
             async with httpx.AsyncClient(
@@ -50,11 +51,29 @@ async def gateway_health() -> JSONResponse:
                 timeout=2,
                 follow_redirects=False,
             ) as client:
-                response = await client.get(settings.gateway_url + "/")
-                available = response.status_code == 200
+                if server:
+                    # A server holds sends while the phone sleeps, so a dozing
+                    # handset is NOT an outage and its lastSeen is no signal.
+                    # What breaks delivery is the server being down, our
+                    # credentials being wrong, or no device registered to wake.
+                    response = await client.get(settings.gateway_url + "/devices")
+                    available = response.status_code == 200 and _has_device(response)
+                else:
+                    response = await client.get(settings.gateway_url + "/")
+                    available = response.status_code == 200
     except (httpx.HTTPError, TimeoutError):
         available = False
     return JSONResponse(
         {"status": "ok" if available else "unavailable"},
         status_code=200 if available else 503,
+    )
+
+
+def _has_device(response: httpx.Response) -> bool:
+    try:
+        devices = response.json()
+    except ValueError:
+        return False
+    return isinstance(devices, list) and any(
+        isinstance(d, dict) and not d.get("deletedAt") for d in devices
     )

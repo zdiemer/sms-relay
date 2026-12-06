@@ -53,6 +53,8 @@ spec:
               value: /data/sms-relay.db
             - name: SMS_RELAY_PROVIDER
               value: {{ .Values.provider.kind | quote }}
+            - name: SMS_RELAY_GATEWAY_API
+              value: {{ .Values.provider.gatewayApi | default "local" | quote }}
             - name: SMS_RELAY_GATEWAY_URL
               value: {{ .Values.provider.gatewayUrl | quote }}
             - name: SMS_RELAY_DEFAULT_REGION

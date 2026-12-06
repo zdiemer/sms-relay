@@ -23,7 +23,7 @@ class DevProvider(Provider):
     def __init__(self, output_dir: str):
         self._dir = Path(output_dir)
 
-    async def send(self, to_number: str, body: str) -> SendResult:
+    async def send(self, to_number: str, body: str, message_id: str | None = None) -> SendResult:
         self._dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S_%f")
         safe = re.sub(r"[^\w+-]", "_", to_number)[:32]

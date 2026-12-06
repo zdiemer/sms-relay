@@ -62,6 +62,10 @@ class Settings:
     db_path: str = field(default_factory=lambda: _env("SMS_RELAY_DB_PATH", "/data/sms-relay.db"))
     provider: str = field(default_factory=lambda: _env("SMS_RELAY_PROVIDER", "android_gateway"))
 
+    # "local": the phone's own listener (Local server mode). "server": an
+    # SMSGate server the phone registered with (Cloud server mode), where
+    # gateway_url is the third-party API root. See providers/android_gateway.py.
+    gateway_api: str = field(default_factory=lambda: _env("SMS_RELAY_GATEWAY_API", "local"))
     gateway_url: str = field(default_factory=lambda: _env("SMS_RELAY_GATEWAY_URL").rstrip("/"))
     gateway_user: str = field(default_factory=lambda: _env("SMS_RELAY_GATEWAY_USER"))
     gateway_password: str = field(default_factory=lambda: _env("SMS_RELAY_GATEWAY_PASSWORD"))
