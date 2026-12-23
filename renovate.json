@@ -9,7 +9,7 @@
       "matchManagers": [
         "pep621"
       ],
-      "rangeStrategy": "preserve"
+      "rangeStrategy": "update-lockfile"
     }
   ]
 }
