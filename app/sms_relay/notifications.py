@@ -25,14 +25,20 @@ def topic_for(service, recipient, body):
 
 
 async def publish(message):
+    # A caller-supplied headline beats the service name, which read "grafana"
+    # over every alert whatever it was about.
+    payload = {"topic": message.notification_topic, "message": message.body,
+               "title": getattr(message, "notification_title", None) or message.service,
+               "tags": ["bell"], "priority": getattr(message, "notification_priority", 3)}
+    click = getattr(message, "notification_click", None)
+    if click:
+        payload["click"] = click
     async with asyncio.timeout(8):
         async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
             response = await client.post(
                 settings.ntfy_url.rstrip("/") + "/",
                 auth=(settings.ntfy_user, settings.ntfy_password),
-                json={"topic": message.notification_topic, "message": message.body,
-                      "title": message.service, "tags": ["bell"],
-                      "priority": getattr(message, "notification_priority", 3)},
+                json=payload,
             )
             response.raise_for_status()
             receipt = response.json()

@@ -109,8 +109,9 @@ async def test_existing_database_migration_preserves_rows(tmp_path):
         await db.init_db()
         await db.init_db()
     async with engine.connect() as conn:
-        row = (await conn.execute(text('SELECT body,transport,notification_topic,notification_priority FROM messages'))).one()
-        assert tuple(row) == ('preserved', 'sms', None, 3)
+        row = (await conn.execute(text('SELECT body,transport,notification_topic,notification_priority,'
+                                       'notification_title,notification_click FROM messages'))).one()
+        assert tuple(row) == ('preserved', 'sms', None, 3, None, None)
     await engine.dispose()
 
 
@@ -156,3 +157,68 @@ async def test_ntfy_priority_survives_publication():
         factory.return_value.__aenter__.return_value = http
         await publish(SimpleNamespace(notification_topic='alerts', body='recovered', service='grafana', notification_priority=1))
     assert http.post.call_args.kwargs['json']['priority'] == 1
+
+
+def test_no_data_says_unknown_not_the_rule_summary(client):
+    # 2026-12-24: node-3 went down, its exporter went with it, and Grafana's
+    # DatasourceNoData carried the SSD rule's summary to the phone as
+    # "has less than 20% free space". The disk was 41% full.
+    settings = config()
+    settings.api_keys = {'nodata-test': 'grafana'}
+    headers = {'Authorization': 'Bearer nodata-test'}
+    def nodata(status='firing'):
+        return {'alerts': [{'status': status, 'fingerprint': 'nodata-ssd', 'startsAt': '2026-12-24T02:29:00Z',
+                            'labels': {'alertname': 'DatasourceNoData', 'rulename': 'PostgreSQL dedicated SSD above 80%',
+                                       'severity': 'critical'},
+                            'annotations': {'summary': 'Talaria PostgreSQL SSD has less than 20% free space.'},
+                            'generatorURL': 'https://stack.grafana.net/alerting/grafana/sh-postgres-ssd-disk/view'}]}
+    with patch('sms_relay.auth.settings', settings), patch('sms_relay.routes.grafana.settings', settings):
+        assert client.post('/api/v1/grafana', json=nodata(), headers=headers).status_code == 202
+        msg = client.get('/api/v1/messages', headers=headers).json()['messages'][0]
+        assert msg['notification_title'] == 'Stopped reporting: PostgreSQL dedicated SSD above 80%'
+        assert msg['body'].startswith('[STOPPED REPORTING] PostgreSQL dedicated SSD above 80%: Stopped reporting')
+        assert 'less than 20% free' not in msg['body'] and 'DatasourceNoData' not in msg['body']
+        assert msg['notification_priority'] == 3
+        assert msg['notification_click'] == 'https://stack.grafana.net/alerting/grafana/sh-postgres-ssd-disk/view'
+        client.post('/api/v1/grafana', json=nodata('resolved'), headers=headers)
+        msg = client.get('/api/v1/messages', headers=headers).json()['messages'][0]
+        assert msg['notification_title'] == 'Resolved: PostgreSQL dedicated SSD above 80%'
+        assert 'Reporting again.' in msg['body']
+
+
+def test_title_names_the_alert_and_counts_the_group(client):
+    settings = config()
+    settings.api_keys = {'title-test': 'grafana'}
+    headers = {'Authorization': 'Bearer title-test'}
+    def item(node, severity, url='https://stack.grafana.net/alerting/x/view'):
+        return {'status': 'firing', 'fingerprint': 'title-'+node, 'startsAt': '2026-12-24T02:16:00Z',
+                'labels': {'alertname': 'Node not Ready', 'node': node, 'severity': severity},
+                'annotations': {'summary': f'Node {node} has not been Ready for ten minutes.'},
+                'generatorURL': url}
+    with patch('sms_relay.auth.settings', settings), patch('sms_relay.routes.grafana.settings', settings):
+        payload = {'alerts': [item('zachd-ubuntu-3', 'critical'),
+                              item('zachd-ubuntu-4', 'warning', 'http://not-https.invalid/x')]}
+        assert client.post('/api/v1/grafana', json=payload, headers=headers).status_code == 202
+        msg = client.get('/api/v1/messages', headers=headers).json()['messages'][0]
+        assert msg['notification_title'] == 'Firing: Node not Ready (+1 more)'
+        assert msg['notification_click'] == 'https://stack.grafana.net/alerting/x/view'
+        # A link that is not https is dropped, not forwarded.
+        payload = {'alerts': [item('zachd-ubuntu-5', 'warning', 'http://not-https.invalid/x')]}
+        client.post('/api/v1/grafana', json=payload, headers=headers)
+        msg = client.get('/api/v1/messages', headers=headers).json()['messages'][0]
+        assert msg['notification_title'] == 'Firing: Node not Ready' and msg['notification_click'] is None
+
+
+@pytest.mark.asyncio
+async def test_publish_sends_title_and_click_when_present():
+    sent = []
+    async def post(url, auth, json):
+        sent.append(json)
+        return httpx.Response(200, json={'event': 'message', 'id': 'x'}, request=httpx.Request('POST', url))
+    with patch('sms_relay.notifications.settings', config()), patch('httpx.AsyncClient') as factory:
+        factory.return_value.__aenter__.return_value.post = post
+        await publish(SimpleNamespace(notification_topic='alerts', body='b', service='grafana',
+                                      notification_title='Firing: X', notification_click='https://g/x'))
+        await publish(SimpleNamespace(notification_topic='talaria', body='b', service='talaria'))
+    assert sent[0]['title'] == 'Firing: X' and sent[0]['click'] == 'https://g/x'
+    assert sent[1]['title'] == 'talaria' and 'click' not in sent[1]

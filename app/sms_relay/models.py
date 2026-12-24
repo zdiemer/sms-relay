@@ -73,6 +73,10 @@ class Message(Base):
     transport: Mapped[str] = mapped_column(String(16), default="sms", server_default="sms")
     notification_topic: Mapped[str | None] = mapped_column(String(64))
     notification_priority: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
+    # The push's headline and tap-through link. The body stays self-contained
+    # anyway: an ntfy outage falls back to SMS, which carries no title.
+    notification_title: Mapped[str | None] = mapped_column(String(200))
+    notification_click: Mapped[str | None] = mapped_column(String(512))
 
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
