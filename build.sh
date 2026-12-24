@@ -17,7 +17,7 @@ REPO="$(awk '/^  repository:/{gsub(/["'"'"']/,"",$2); print $2; exit}' "${HERE}/
 TAG="$(awk '/^  tag:/{gsub(/["'"'"']/,"",$2); print $2; exit}' "${HERE}/values.yaml")"
 IMAGE="${REPO}:${TAG}"
 
-if command -v docker >/dev/null; then
+if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
   echo "==> Building ${IMAGE} (docker)"
   docker build -t "${IMAGE}" "${HERE}"
   echo "==> Pushing ${IMAGE}"
