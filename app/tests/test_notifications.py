@@ -146,7 +146,8 @@ def test_grouped_webhook_order_dedup_and_priorities(client):
         assert client.get('/api/v1/messages', headers=headers).json()['messages'][0]['notification_priority'] == 4
         payload = {'alerts': [item('critical', 'resolved', 'critical')]}
         client.post('/api/v1/grafana', json=payload, headers=headers)
-        assert client.get('/api/v1/messages', headers=headers).json()['messages'][0]['notification_priority'] == 3
+        # A critical recovery is there to read, not to buzz: low, not default.
+        assert client.get('/api/v1/messages', headers=headers).json()['messages'][0]['notification_priority'] == 2
 
 
 @pytest.mark.asyncio

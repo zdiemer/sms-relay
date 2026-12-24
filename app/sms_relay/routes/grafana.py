@@ -88,7 +88,10 @@ async def grafana(request: Request, service: Annotated[str, Depends(require_api_
             if affected:
                 text += "\n" + affected
             critical = labels.get("severity") == "critical"
-            priority = (4 if state == "firing" else 3) if critical else (3 if state == "firing" else 1)
+            # Recoveries are silent (2: no sound or vibration; 1: min): the
+            # owner chose on 2026-11-02 that a recovery never buzzes, so it
+            # is there to read, not to interrupt.
+            priority = (4 if state == "firing" else 2) if critical else (3 if state == "firing" else 1)
             if unknown and state == "firing":
                 # Not knowing is not the outage itself; whatever went dark
                 # pages on its own rule (node not Ready, telemetry missing).
