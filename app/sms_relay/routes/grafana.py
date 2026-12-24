@@ -16,6 +16,20 @@ from sms_relay.schemas import SendRequest
 
 router = APIRouter()
 
+# Grafana raises these in place of a rule when its query returns nothing or
+# fails, carrying the rule's title in `rulename` and the rule's annotations.
+# Passing the summary through says the rule's condition is true ("Talaria
+# PostgreSQL SSD has less than 20% free space") when all anyone knows is that
+# its metric went missing: the node behind it was down and the disk was 41%
+# full. These say what is actually known.
+NO_DATA = {
+    "DatasourceNoData": ("Stopped reporting: the check returned no data, so it cannot tell whether "
+                         "this is happening. Whatever exports the metric (a node, an exporter, a "
+                         "probe) is likely down; check that first.", "Reporting again."),
+    "DatasourceError": ("Check failing: its query errored, so it cannot tell whether this is "
+                        "happening.", "Check working again."),
+}
+
 
 @router.post("/api/v1/grafana", status_code=202)
 async def grafana(request: Request, service: Annotated[str, Depends(require_api_key)],
@@ -49,6 +63,11 @@ async def grafana(request: Request, service: Annotated[str, Depends(require_api_
             fingerprint, starts = alert["fingerprint"], alert["startsAt"]
             if not all(isinstance(x, str) and x for x in [name, summary, fingerprint, starts]):
                 raise ValueError()
+            unknown = NO_DATA.get(name)
+            if unknown and isinstance(labels.get("rulename"), str) and labels["rulename"]:
+                name = labels["rulename"]
+            link = alert.get("generatorURL")
+            link = link if isinstance(link, str) and link.startswith("https://") and len(link) <= 512 else None
             started = datetime.fromisoformat(starts.replace("Z", "+00:00"))
             if started.tzinfo is None:
                 raise ValueError()
@@ -60,19 +79,34 @@ async def grafana(request: Request, service: Annotated[str, Depends(require_api_
             if not affected:
                 affected = ", ".join(f"{label}={labels[label]}" for label in ["instance", "pod"] if labels.get(label))
             # Recovery summaries must not repeat the stale firing instructions.
-            description = summary if state == "firing" else "Alert condition cleared."
-            text = f"[{state.upper()}] {name}: {description}"
+            if unknown:
+                description = unknown[0] if state == "firing" else unknown[1]
+            else:
+                description = summary if state == "firing" else "Alert condition cleared."
+            headline = "STOPPED REPORTING" if unknown and state == "firing" else state.upper()
+            text = f"[{headline}] {name}: {description}"
             if affected:
                 text += "\n" + affected
             critical = labels.get("severity") == "critical"
-            priority = (4 if state == "firing" else 3) if critical else (3 if state == "firing" else 1)
-            entries.append(([fingerprint, starts, state, reminder], text[:1800], priority))
+            # Recoveries are silent (2: no sound or vibration; 1: min): the
+            # owner chose on 2026-11-02 that a recovery never buzzes, so it
+            # is there to read, not to interrupt.
+            priority = (4 if state == "firing" else 2) if critical else (3 if state == "firing" else 1)
+            if unknown and state == "firing":
+                # Not knowing is not the outage itself; whatever went dark
+                # pages on its own rule (node not Ready, telemetry missing).
+                priority = 3
+            title = f"{headline.capitalize()}: {name}"
+            entries.append(([fingerprint, starts, state, reminder], text[:1800], priority, title, link))
         entries.sort(key=lambda x: (-x[2], x[0]))
+        # The push's headline is its most urgent member; a group says how
+        # many more it carries. Tapping opens that member's rule in Grafana.
+        title = entries[0][3][:180] + (f" (+{len(entries)-1} more)" if len(entries) > 1 else "")
         # Order-independent, persistent dedup of the whole group. A newly firing
         # or resolved member changes the key; identical webhook retries do not.
         key = hashlib.sha256(json.dumps([x[0] for x in entries]).encode()).hexdigest()
         lines = []
-        for _, text, _ in entries:
+        for _, text, *_ in entries:
             if sum(len(s) + 2 for s in lines) + len(text) > 3800:
                 break
             lines.append(text)
@@ -80,6 +114,7 @@ async def grafana(request: Request, service: Annotated[str, Depends(require_api_
         if len(lines) < len(entries):
             text += f"\n\n{len(entries)-len(lines)} additional alerts; see Grafana."
         message = SendRequest(to=route["to"], body=text, notification_priority=max(x[2] for x in entries),
+                              notification_title=title, notification_click=entries[0][4],
                               idempotency_key="grafana-group-"+key)
     except (KeyError, TypeError, ValueError):
         raise HTTPException(400, "invalid Grafana webhook") from None

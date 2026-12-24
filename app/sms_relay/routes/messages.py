@@ -84,6 +84,8 @@ async def send_message(
             to_number=to_number,
             body=request.body,
             notification_priority=request.notification_priority,
+            notification_title=request.notification_title,
+            notification_click=request.notification_click,
             service=service,
             idempotency_key=request.idempotency_key,
             next_attempt_at=utcnow(),
