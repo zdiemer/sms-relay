@@ -140,7 +140,12 @@ def test_a_failing_subscriber_is_retried(client):
     # The flaky endpoint 500s once; backoff is 30s, so just assert the first
     # attempt happened and the delivery row is still pending rather than
     # waiting out the retry.
-    _wait_for_delivery(lambda r: r["body"]["message"]["body"] == "retry me")
+    # Wait for the flaky subscriber specifically: the healthy one can land
+    # first, and the handler records a delivery before it bumps the counter.
+    _wait_for_delivery(
+        lambda r: r["body"]["message"]["body"] == "retry me"
+        and FAIL_TIMES["count"] == 1
+    )
     assert FAIL_TIMES["count"] == 1
 
     from sqlalchemy import select
